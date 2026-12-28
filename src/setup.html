@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Connect a tenant</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="app.css"></head>
+<body class="doc">
+<h1>Connect a tenant</h1>
+<p>This deployment shows sample data until it knows which Entra app to sign in with. There is no secret to store: both IDs are public identifiers.</p>
+<h2>1. Register the app</h2>
+<p>Run <a href="Register-App.ps1" download>Register-App.ps1</a> in PowerShell 7. It creates a single-tenant app, requires user assignment, and assigns you.</p>
+<pre id="cmd">./Register-App.ps1 -AppUrl https://your-app.vercel.app</pre>
+<h2>2. Approve the permissions</h2>
+<p>Open the admin consent link that the script prints. It needs a Privileged Role Administrator or Global Administrator.</p>
+<h2>3. Add the IDs to Vercel</h2>
+<p>In the project's environment variables, set these for Production, then redeploy.</p>
+<pre>ENTRA_CLIENT_ID = printed by the script
+ENTRA_TENANT_ID = printed by the script
+COMMAND_LEVEL   = none | actions | destructive</pre>
+<p><code>none</code> is read-only. <code>actions</code> offers sync, restart, lock and Defender scan. <code>destructive</code> adds retire and wipe. Register the app with <code>-IncludeCommands</code> for the last two.</p>
+<p><a href="/">Back to the flight deck</a></p>
+<script src="setup.js"></script>
+</body></html>

@@ -1,0 +1,14 @@
+{
+  "name": "intune-flight-deck",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tests/signin.cjs"
+  },
+  "dependencies": {
+    "@azure/msal-browser": "4.30.0",
+    "@fontsource/chakra-petch": "5.2.7"
+  }
+}

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Intune flight deck</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <h1>Intune flight deck</h1>
+  <p id="who">Connecting</p>
+  <p id="mode"></p>
+  <a id="setup" href="setup.html" hidden>Connect a tenant</a>
+  <button id="arm" class="btn" hidden></button>
+  <button id="in" class="btn" hidden>Sign in with Microsoft</button>
+  <button id="out" class="btn" hidden>Sign out</button>
+  <time id="clock"></time>
+</header>
+<main>
+  <section class="unit" id="u-main" aria-label="Main display">
+    <div class="screen">
+      <div class="bar">
+        <h2 id="view-title">Orbit</h2>
+        <p id="count" aria-live="polite"></p>
+        <input id="q" type="search" placeholder="Search name, user, serial ( / )" aria-label="Search devices" autocomplete="off">
+        <button id="clear" class="btn" hidden>Clear filter</button>
+        <button id="refresh" class="btn">Refresh</button>
+      </div>
+      <div id="orbit" class="view"><canvas id="orbit-c" role="img" aria-label="Orbital map of devices. Distance from the centre is time since last check-in. Use the Devices screen for the same data as a table."></canvas><p id="tip" hidden></p><p class="hint">Distance = time since last check-in. Drag to turn, select a device to track it.</p></div>
+      <div id="devices" class="view scroll" hidden></div>
+      <div id="policies" class="view scroll" hidden></div>
+      <div id="apps" class="view scroll" hidden></div>
+      <div id="log" class="view scroll" hidden></div>
+    </div>
+    <nav class="keys" id="nav" aria-label="Screens"></nav>
+  </section>
+
+  <section class="unit" id="u-dev" aria-label="Selected device">
+    <div class="screen" id="dev-screen">
+      <canvas id="dev-c" aria-hidden="true"></canvas>
+      <div id="dev-head"></div>
+      <div id="dev-alert" aria-live="polite" hidden></div>
+      <div id="dev-disk"></div>
+      <div id="dev-tags"></div>
+      <dl id="dev-facts"></dl>
+    </div>
+    <nav class="keys" id="dev-nav" aria-label="Step through devices"></nav>
+  </section>
+
+  <section class="unit" id="u-ring" aria-label="Compliance by platform">
+    <div class="screen">
+      <div class="bar"><h2>Compliance</h2></div>
+      <div id="ring"></div>
+    </div>
+  </section>
+
+  <section class="unit" id="u-watch" aria-label="Needs attention">
+    <div class="screen">
+      <div class="bar"><h2>Needs attention</h2></div>
+      <div id="watch"></div>
+    </div>
+  </section>
+
+  <section class="unit" id="u-cmd" aria-label="Commands">
+    <div class="screen">
+      <div class="bar"><h2>Commands</h2><p id="cmd-target"></p></div>
+      <div id="cmds"></div>
+      <div id="ps"><code id="ps-t"></code><button id="ps-copy" class="btn">Copy</button></div>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlg" aria-labelledby="dlg-t">
+  <form id="dlg-f">
+    <p id="dlg-bar">Alert</p>
+    <div class="plate"><svg viewBox="0 0 40 36" aria-hidden="true"><path d="M20 1 39 35H1Z"/><path class="bang" d="M20 12v12M20 28v3"/></svg><h2 id="dlg-t"></h2><svg viewBox="0 0 40 36" aria-hidden="true"><path d="M20 1 39 35H1Z"/><path class="bang" d="M20 12v12M20 28v3"/></svg></div>
+    <p id="dlg-d"></p>
+    <label id="dlg-l" hidden><span></span><input id="dlg-i" autocomplete="off" spellcheck="false"></label>
+    <div class="row"><button type="button" id="dlg-no" class="btn">Cancel</button><button id="dlg-ok" class="btn hot"></button></div>
+  </form>
+</dialog>
+<p id="toast" role="status"></p>
+<script src="config.js"></script>
+<script src="msal.js"></script>
+<script src="graph.js"></script>
+<script src="demo.js"></script>
+<script src="scene.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
