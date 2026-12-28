@@ -1,5 +1,9 @@
 # Intune flight deck (web)
 
+Live demo: https://intune-flight-deck.vercel.app (sample data)
+
+Pushes to `main` deploy to production on Vercel.
+
 Static app on Vercel. Each admin signs in with Microsoft; the browser calls Graph directly. No server, no secret.
 
 Setup: open `/setup.html` on the deployment.
