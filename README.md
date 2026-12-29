@@ -20,4 +20,4 @@ Sign-in works on the registered URL only, so preview deployments show the demo b
 
 Selecting a noncompliant device reads its `deviceCompliancePolicyStates` and names each failing setting and policy.
 
-`npm install && npm run build` builds to `dist`. `npm test` runs the sign-in flow against fake Microsoft endpoints and needs Playwright.
+`npm install && npm run build` builds to `dist`. `npm test` runs the unit test suite (`node --test`). `npm run test:e2e` runs the Playwright browser sign-in smoke test against fake Microsoft endpoints (run `npx playwright install chromium` once first).
