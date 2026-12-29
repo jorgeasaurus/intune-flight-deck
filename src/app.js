@@ -1,10 +1,11 @@
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const store = { get(k) { try { return sessionStorage.getItem(k); } catch { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch {} } };
+const psEsc = s => String(s ?? '').replace(/'/g, "''");
+const isAbortError = e => e?.name === 'AbortError' || e?.code === 'ABORT_ERR';
 
 /* ---------- State ---------- */
-const S = { live: false, actions: [], devices: [], policies: null, apps: null, errors: {}, why: {}, view: 'orbit', f: '', p: '', q: '', sort: 'lastSyncDateTime', dir: 1, sel: null, log: [], rows: 150, ps: '' };
+const S = { live: false, actions: [], devices: [], policies: null, apps: null, errors: {}, why: {}, view: 'orbit', f: '', p: '', q: '', sort: 'lastSyncDateTime', dir: 1, sel: null, log: [], rows: 150, ps: '', busy: null };
 const PLAT = ['Windows', 'macOS', 'iOS / iPadOS', 'Android', 'Other'];
 const platform = d => { const o = d.operatingSystem || ''; return /windows/i.test(o) ? PLAT[0] : /mac/i.test(o) ? PLAT[1] : /ios|ipad/i.test(o) ? PLAT[2] : /android/i.test(o) ? PLAT[3] : PLAT[4]; };
 const PLAT_PS = { Windows: "'Windows'", macOS: "'mac'", 'iOS / iPadOS': "'iOS|iPad'", Android: "'Android'" };
@@ -41,14 +42,14 @@ const shown = () => {
   return L.sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * S.dir; });
 };
 const filterPs = () => {
-  const c = [], f = CHECKS.find(c => c.id === S.f), q = S.q.trim().replace(/'/g, "''");
+  const c = [], f = CHECKS.find(c => c.id === S.f), q = psEsc(S.q.trim());
   if (f) c.push(f.ps); if (PLAT_PS[S.p]) c.push(`$_.OperatingSystem -match ${PLAT_PS[S.p]}`);
   if (q) c.push(`"$($_.DeviceName) $($_.UserDisplayName) $($_.UserPrincipalName) $($_.SerialNumber) $($_.Model)".Contains('${q}', 'OrdinalIgnoreCase')`);
   return 'Get-MgDeviceManagementManagedDevice -All' + (c.length ? ` | Where-Object { ${c.join(' -and ')} }` : '');
 };
 const actionPs = (d, a) => {
   const body = a === 'windowsDefenderScan' ? ` -Body '{"quickScan":true}' -ContentType 'application/json'` : a === 'wipe' ? ` -Body '{"keepEnrollmentData":false,"keepUserData":false}' -ContentType 'application/json'` : '';
-  return `Invoke-MgGraphRequest -Method POST -Uri 'v1.0/deviceManagement/managedDevices/${d.id}/${a}'${body}`;
+  return `Invoke-MgGraphRequest -Method POST -Uri 'v1.0/deviceManagement/managedDevices/${psEsc(encodeURIComponent(d.id))}/${psEsc(a)}'${body}`;
 };
 const showPs = t => { S.ps = t; $('ps-t').textContent = t; };
 
@@ -90,13 +91,25 @@ function drawWatch() {
   $('watch').innerHTML = CHECKS.map(c => { const n = S.devices.filter(c.t).length; return `<button data-f="${c.id}" aria-pressed="${S.f === c.id}" style="--c:${c.c}"><b class="${n ? '' : 'zero'}">${n}</b><span>${c.name}</span><small>${S.devices.length ? (n / S.devices.length * 100).toFixed(n ? 1 : 0) : 0}%</small></button>`; }).join('');
 }
 // Loaded when a failing device is selected; the short wait skips devices the admin is only stepping past.
-let whyT;
+let whyT, whyAc = null, whyId = null;
 function explain(d) {
-  clearTimeout(whyT); if (S.why[d.id]) return;
+  if (S.why[d.id]) return;
+  if (whyId === d.id && (whyT || whyAc)) return;
+  clearTimeout(whyT); whyT = null; whyAc?.abort(); whyAc = null;
   if (!S.live) { S.why[d.id] = { list: demoReasons(d) }; return; }
+  whyId = d.id;
   whyT = setTimeout(async () => {
+    whyT = null;
+    const ac = whyAc = new AbortController();
     const mine = S.why[d.id] = { wait: true };
-    try { mine.list = await Graph.reasons(d.id); } catch (e) { mine.error = e.message; }
+    try { mine.list = await Graph.reasons(d.id, { signal: ac.signal }); }
+    catch (e) {
+      if (isAbortError(e) || ac.signal.aborted) { if (S.why[d.id] === mine) delete S.why[d.id]; return; }
+      mine.error = e.message;
+      if (e.signIn) $('in').hidden = false;
+    } finally {
+      if (whyAc === ac) whyAc = null;
+    }
     mine.wait = false; if (S.sel === d.id && S.why[d.id] === mine) { drawDevice(); paint(); }
   }, 250);
 }
@@ -117,15 +130,25 @@ function drawDevice() {
   const f = free(d); $('dev-disk').className = f !== null && f < .1 ? 'low' : '';
   $('dev-disk').innerHTML = f === null ? '' : `<div class="g">${Array.from({ length: 10 }, (_, i) => `<i class="${i < Math.max(1, Math.round((1 - f) * 10)) ? 'on' : ''}"></i>`).join('')}</div>${Math.round((1 - f) * 100)}% used<br> ${gb(d.freeStorageSpaceInBytes)} free`;
   const [t, c] = st(d);
-  $('dev-tags').innerHTML = [...(alert ? [] : [[t, c === 'unk' ? '' : c]]), [d.isEncrypted ? 'Encrypted' : 'Not encrypted', d.isEncrypted ? '' : 'bad'], [d.managedDeviceOwnerType === 'personal' ? 'Personal' : d.managedDeviceOwnerType === 'company' ? 'Company' : 'Owner unknown', ''], [ago(age(d)), age(d) <= 720 ? '' : 'warn']].map(([a, b]) => `<span class="${b}">${esc(a)}</span>`).join('');
+  const encTag = d.isEncrypted === true ? ['Encrypted', ''] : d.isEncrypted === false ? ['Not encrypted', 'bad'] : ['Encryption unknown', ''];
+  $('dev-tags').innerHTML = [...(alert ? [] : [[t, c === 'unk' ? '' : c]]), encTag, [d.managedDeviceOwnerType === 'personal' ? 'Personal' : d.managedDeviceOwnerType === 'company' ? 'Company' : 'Owner unknown', ''], [ago(age(d)), age(d) <= 720 ? '' : 'warn']].map(([a, b]) => `<span class="${b}">${esc(a)}</span>`).join('');
   $('dev-facts').innerHTML = [['User', d.userDisplayName || 'No user'], ['OS', `${d.operatingSystem} ${osv(d)}`, `${d.operatingSystem} ${osv(d).replace(/^(\d{5})\.\d+$/, '$1')}`], ['Serial', d.serialNumber], ['Enrolled', day(d.enrolledDateTime)]].map(([a, b, short]) => `<div><dt>${a}</dt><dd title="${esc(b)}">${esc(short || b || '–')}</dd></div>`).join('');
 }
 function drawCmds(n) {
-  const d = byId(S.sel); $('cmd-target').textContent = d ? `Target ${d.deviceName}` : 'No target';
+  const d = byId(S.sel), b = S.busy;
+  $('cmd-target').textContent = b?.id === 'bulk' && !b.confirming
+    ? (b.cancelled ? `Cancelling sync (${b.done}/${b.total})…` : `Syncing ${b.done} of ${b.total}…`)
+    : b && !b.confirming
+      ? `Sending ${b.name} to ${b.deviceName}…`
+      : d ? `Target ${d.deviceName}` : 'No target';
   $('cmds').innerHTML = ACTIONS.map(a => {
+    if (a.id === 'bulk' && b?.id === 'bulk' && !b.confirming) {
+      return `<button data-a="cancel-bulk" class="wide dng" ${b.cancelled ? 'disabled title="Cancelling…"' : ''}>${b.cancelled ? `Cancelling (${b.done}/${b.total})…` : `Cancel sync (${b.done}/${b.total})`}</button>`;
+    }
     const need = a.id === 'bulk' ? 'syncDevice' : a.id, k = d && platform(d), mob = k === PLAT[2] || k === PLAT[3];
-    const no = !S.actions.includes(need) ? Graph.offers ? 'Select Enable commands first' : 'This deployment is read-only' : a.id === 'bulk' ? (n ? '' : 'No devices shown') : !d ? 'Select a device' : a.win && k !== 'Windows' ? 'Windows only' : a.mobile && !mob ? 'Phones and tablets only' : a.id === 'wipe' && k === 'macOS' ? 'Wipe Macs from the Intune admin center, where you can set the recovery PIN' : '';
-    return `<button data-a="${a.id}" class="${a.cls || ''}" ${no ? `disabled title="${esc(no)}"` : ''}>${a.id === 'bulk' ? n > 100 ? 'Sync first 100 shown' : `Sync ${n} shown` : a.name}</button>`;
+    const no = b ? 'Command in progress' : !S.actions.includes(need) ? Graph.offers ? 'Select Enable commands first' : 'This deployment is read-only' : a.id === 'bulk' ? (n ? '' : 'No devices shown') : !d ? 'Select a device' : a.win && k !== 'Windows' ? 'Windows only' : a.mobile && !mob ? 'Phones and tablets only' : a.id === 'wipe' && k === 'macOS' ? 'Wipe Macs from the Intune admin center, where you can set the recovery PIN' : '';
+    const label = b && !b.confirming && b.id === a.id ? `${a.name}…` : a.id === 'bulk' ? n > 100 ? 'Sync first 100 shown' : `Sync ${n} shown` : a.name;
+    return `<button data-a="${a.id}" class="${a.cls || ''}" ${no ? `disabled title="${esc(no)}"` : ''}>${label}</button>`;
   }).join('');
 }
 function draw() {
@@ -141,7 +164,7 @@ function draw() {
 }
 const refilter = () => { S.rows = 150; draw(); showPs(filterPs()); };
 const select = id => {
-  S.sel = id; draw(); const d = byId(id); if (d) showPs(CHECKS[0].t(d) ? `Get-MgDeviceManagementManagedDeviceCompliancePolicyState -ManagedDeviceId '${d.id}' | Where-Object State -NE 'compliant'` : `Get-MgDeviceManagementManagedDevice -ManagedDeviceId '${d.id}'`);
+  S.sel = id; draw(); const d = byId(id); if (d) { const idPs = psEsc(d.id); showPs(CHECKS[0].t(d) ? `Get-MgDeviceManagementManagedDeviceCompliancePolicyState -ManagedDeviceId '${idPs}' | Where-Object State -NE 'compliant'` : `Get-MgDeviceManagementManagedDevice -ManagedDeviceId '${idPs}'`); }
   document.querySelector('#devices tr[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
 };
 
@@ -156,10 +179,17 @@ $('dlg-i').oninput = e => $('dlg-ok').disabled = e.target.value !== e.target.dat
 $('dlg-f').onsubmit = e => { e.preventDefault(); if (!$('dlg-ok').disabled) settle($('dlg-i').value || true); };
 $('dlg-no').onclick = () => settle(false); $('dlg').oncancel = e => { e.preventDefault(); settle(false); };
 
-async function send(d, a, confirm) {
+function cancelBulk() {
+  if (S.busy?.id === 'bulk' && !S.busy.cancelled) {
+    S.busy.cancelled = true;
+    S.busy.ac?.abort();
+    drawCmds(shown().length);
+  }
+}
+async function send(d, a, confirm, signal) {
   const l = { t: new Date().toLocaleTimeString(), a: a.name, d: d.deviceName, r: 'Sending', c: 'warn' }; S.log.unshift(l);
   try {
-    if (S.live) await Graph.act(d.id, a.id, confirm);
+    if (S.live) await Graph.act(d.id, a.id, confirm, { signal });
     else setTimeout(() => {
       if (a.id === 'syncDevice') d.lastSyncDateTime = new Date().toISOString();
       if (a.id === 'retire' || a.id === 'wipe') S.devices = S.devices.filter(x => x !== d);
@@ -167,34 +197,102 @@ async function send(d, a, confirm) {
     }, 900 + Math.random() * 1400);
     // Intune queues commands; accepted does not mean the device has run it.
     l.r = S.live ? 'Accepted, waiting for device' : 'Queued (simulated)'; l.c = S.live ? '' : 'warn'; return true;
-  } catch (e) { l.r = e.message; l.c = 'bad'; toast(`${a.name} failed for ${d.deviceName}: ${e.message}`, true); return false; }
+  } catch (e) {
+    if (isAbortError(e)) { l.r = 'Cancelled'; l.c = 'warn'; return 'aborted'; }
+    l.r = e.message; l.c = 'bad';
+    if (e.signIn) $('in').hidden = false;
+    toast(`${a.name} failed for ${d.deviceName}: ${e.message}`, true);
+    return e.signIn ? 'auth' : false;
+  }
 }
 async function run(id) {
+  if (S.busy) return;
   const a = ACTIONS.find(x => x.id === id);
+  if (!a) return;
   if (id === 'bulk') {
     const L = shown().slice(0, 100), sync = ACTIONS[0];
-    if (!await ask({ title: `Sync ${L.length} devices`, text: 'Asks each device now shown to check in. Up to 100 per run.', ok: 'Sync devices' })) return;
-    showPs(filterPs() + ' | ForEach-Object { Invoke-MgGraphRequest -Method POST -Uri "v1.0/deviceManagement/managedDevices/$($_.Id)/syncDevice" }');
-    let ok = 0; for (const d of L) if (await send(d, sync)) ok++;
-    draw(); return toast(`Sync sent to ${ok} of ${L.length} devices`, ok < L.length);
+    if (!L.length) return;
+    S.busy = { id: 'bulk', confirming: true };
+    drawCmds(shown().length);
+    try {
+      if (!await ask({ title: `Sync ${L.length} devices`, text: 'Asks each device now shown to check in. Up to 100 per run.', ok: 'Sync devices' })) return;
+      const ac = new AbortController();
+      S.busy = { id: 'bulk', done: 0, total: L.length, ac, cancelled: false };
+      showPs(filterPs() + ' | ForEach-Object { Invoke-MgGraphRequest -Method POST -Uri "v1.0/deviceManagement/managedDevices/$($_.Id)/syncDevice" }');
+      drawCmds(shown().length);
+      let ok = 0, stoppedAuth = false;
+      for (const d of L) {
+        if (S.busy.cancelled || ac.signal.aborted) break;
+        const res = await send(d, sync, undefined, ac.signal);
+        if (res === 'aborted') break;
+        if (res === 'auth') { stoppedAuth = true; break; }
+        if (res) ok++;
+        S.busy.done++;
+        drawCmds(shown().length);
+        if (S.view === 'log') drawLog();
+      }
+      if (!stoppedAuth) {
+        const cancelled = S.busy.cancelled || ac.signal.aborted;
+        toast(cancelled ? `Sync cancelled (${ok} of ${L.length} sent)` : `Sync sent to ${ok} of ${L.length} devices`, cancelled || ok < L.length);
+      }
+    } finally {
+      S.busy = null;
+      draw();
+    }
+    return;
   }
   const d = byId(S.sel); if (!d) return;
-  const hard = id === 'retire' || id === 'wipe'; let c = true;
-  if (a.ask) { c = await ask({ title: `${a.name} ${d.deviceName}`, text: `${a.ask} User: ${d.userDisplayName || 'none'}.`, ok: a.name, hard, name: d.deviceName }); if (!c) return; }
-  showPs(actionPs(d, id));
-  if (await send(d, a, hard ? c : undefined)) toast(`${a.name} sent to ${d.deviceName}`);
-  draw();
+  const hard = id === 'retire' || id === 'wipe';
+  S.busy = { id, name: a.name, deviceId: d.id, deviceName: d.deviceName, confirming: !!a.ask };
+  drawCmds(shown().length);
+  try {
+    let c = true;
+    if (a.ask) {
+      c = await ask({ title: `${a.name} ${d.deviceName}`, text: `${a.ask} User: ${d.userDisplayName || 'none'}.`, ok: a.name, hard, name: d.deviceName });
+      if (!c) return;
+    }
+    S.busy.confirming = false;
+    drawCmds(shown().length);
+    showPs(actionPs(d, id));
+    if (await send(d, a, hard ? c : undefined) === true) toast(`${a.name} sent to ${d.deviceName}`);
+  } finally {
+    S.busy = null;
+    draw();
+  }
 }
 
 /* ---------- Loading ---------- */
+let loadAc = null;
 async function load() {
-  if (!S.live) { if (!S.devices.length) { const x = demoData(); S.devices = x.devices; S.policies = x.policies; S.apps = x.apps; } }
-  else S.why = {}, await Promise.all(['devices', 'policies', 'apps'].map(async k => {
-    try { const r = await Graph.load(k); delete S.errors[k]; if (k === 'devices') S.devices = r.items; else S[k] = r; } catch (e) { S.errors[k] = e.message; toast(e.message, true); if (e.signIn) $('in').hidden = false; }
+  if (!S.live) {
+    if (!S.devices.length) { const x = demoData(); S.devices = x.devices; S.policies = x.policies; S.apps = x.apps; }
+    if (!S.sel) S.sel = (S.devices.find(d => d.isEncrypted === false && CHECKS[0].t(d)) || S.devices.find(CHECKS[0].t) || S.devices[0])?.id || null;
+    draw();
+    return true;
+  }
+  loadAc?.abort();
+  const ac = loadAc = new AbortController();
+  S.why = {};
+  let ok = true, aborted = false;
+  await Promise.all(['devices', 'policies', 'apps'].map(async k => {
+    try {
+      const r = await Graph.load(k, { signal: ac.signal });
+      if (ac.signal.aborted) { aborted = true; return; }
+      delete S.errors[k];
+      if (k === 'devices') S.devices = r.items; else S[k] = r;
+    } catch (e) {
+      if (isAbortError(e) || ac.signal.aborted) { aborted = true; return; }
+      ok = false;
+      S.errors[k] = e.message;
+      toast(e.message, true);
+      if (e.signIn) $('in').hidden = false;
+    }
     draw();
   }));
+  if (ac !== loadAc || aborted) return false;
   if (!S.sel) S.sel = (S.devices.find(d => d.isEncrypted === false && CHECKS[0].t(d)) || S.devices.find(CHECKS[0].t) || S.devices[0])?.id || null;
   draw();
+  return ok;
 }
 const session = s => {
   S.live = !!s; S.actions = s ? s.actions : ACTIONS.map(a => a.id);
@@ -229,12 +327,27 @@ $('devices').onclick = e => {
   if (e.target.id === 'more') { S.rows += 150; return draw(); }
   const r = e.target.closest('tr[data-id]'); if (r) select(r.dataset.id);
 };
-$('cmds').onclick = e => { const b = e.target.closest('button'); if (b && !b.disabled) run(b.dataset.a); };
-$('cmds').onpointerover = e => { const b = e.target.closest('button'), d = byId(S.sel); if (b && d && b.dataset.a !== 'bulk') $('ps-t').textContent = actionPs(d, b.dataset.a); };
+$('cmds').onclick = e => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled) return;
+  if (b.dataset.a === 'cancel-bulk') { cancelBulk(); return; }
+  run(b.dataset.a);
+};
+$('cmds').onpointerover = e => { const b = e.target.closest('button'), d = byId(S.sel); if (b && d && b.dataset.a !== 'bulk' && b.dataset.a !== 'cancel-bulk') $('ps-t').textContent = actionPs(d, b.dataset.a); };
 $('cmds').onpointerleave = () => $('ps-t').textContent = S.ps;
 $('q').oninput = e => { S.q = e.target.value; refilter(); };
 $('clear').onclick = () => { S.f = S.p = S.q = $('q').value = ''; refilter(); };
-$('refresh').onclick = async e => { e.target.disabled = true; await load(); e.target.disabled = false; toast(S.live ? 'Fleet reloaded' : 'Sample data does not change on refresh', false); };
+$('refresh').onclick = async e => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    const ok = await load();
+    if (!S.live) toast('Sample data does not change on refresh', false);
+    else if (ok) toast('Fleet reloaded', false);
+  } finally {
+    btn.disabled = false;
+  }
+};
 $('ps-copy').onclick = () => navigator.clipboard.writeText($('ps-t').textContent).then(() => toast('Command copied'), () => toast('Copy was blocked by the browser', true));
 addEventListener('keydown', e => {
   if ($('dlg').open || e.ctrlKey || e.metaKey || e.altKey) return;

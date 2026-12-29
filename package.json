@@ -5,10 +5,15 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node tests/signin.cjs"
+    "check": "node --check build.mjs && node --check src/graph.js && node --check src/app.js && node --check src/demo.js && node --check src/scene.js && node --check src/setup.js && node --check tests/signin.cjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:e2e": "node tests/signin.cjs"
   },
   "dependencies": {
     "@azure/msal-browser": "4.30.0",
     "@fontsource/chakra-petch": "5.2.7"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
   }
 }

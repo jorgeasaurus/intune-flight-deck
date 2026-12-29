@@ -1,4 +1,4 @@
-// Browser test: real page, real MSAL, real CSP. Microsoft login and Graph are faked. Run: npm test
+// Browser test: real page, real MSAL, real CSP. Microsoft login and Graph are faked. Run: npm run test:e2e
 const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), { execSync } = require('child_process');
 const root = path.join(__dirname, '..'), out = process.env.SHOTS, cid = '11111111-1111-1111-1111-111111111111', tid = '22222222-2222-2222-2222-222222222222';
 const heads = Object.fromEntries(JSON.parse(fs.readFileSync(root + '/vercel.json')).headers[0].headers.map(h => [h.key, h.value]));
@@ -9,7 +9,7 @@ const build = env => execSync('node build.mjs', { cwd: root, env: { ...process.e
 (async () => {
   const srv = http.createServer((q, r) => { const f = root + '/dist' + (q.url.split('?')[0] === '/' ? '/index.html' : q.url.split('?')[0]); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { ...heads, 'content-type': types[f.split('.').pop()] || 'text/plain' }); r.end(fs.readFileSync(f)); }).listen(0, 'localhost');
   await new Promise(r => srv.once('listening', r)); const base = `http://localhost:${srv.address().port}/`;
-  const b = await chromium.launch(), errs = [];
+  const b = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : undefined), errs = [];
   const fresh = async () => {
     const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } }), posts = []; let nonce, asked = '', throttled = 0;
     await ctx.route('https://login.microsoftonline.com/**', async r => {
